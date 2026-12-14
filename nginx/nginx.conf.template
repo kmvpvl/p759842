@@ -6,6 +6,20 @@ events {
 
 }
 http {
+    # Определяем поисковых ботов и краулеров соцсетей
+    map $http_user_agent $is_bot {
+        default 0;
+        ~*(googlebot|yandex|bingbot|baiduspider|twitterbot|facebookexternalhit|rogerbot|linkedinbot|embedly|quora\ link\ preview|showyoubot|outbrain|pinterest|slackbot|vkShare|W3C_Validator|telegrambot|whatsapp) 1;
+    }
+
+    # Выбираем нужный HTML-файл по параметру ?lang=
+    map $arg_lang $prerender_file {
+        default "index.sr.html";
+        "en"    "index.en.html";
+        "ru"    "index.ru.html";
+        "sr"    "index.sr.html";
+    }
+
     include /etc/nginx/mime.types;
     js_path "/etc/nginx/njs/";
     js_import health from health.js;
@@ -39,25 +53,53 @@ http {
         }
     }    
 
-    # MISIS.SPACE landing
     server {
         server_name komov.${DOLCEFORTE_DOMAIN};
         include dolceforte_ssl.conf;
 
-#        location = /health {
-#            default_type application/json;
-#            js_content health.health;
-#        }
         location / {
-            root /usr/share/nginx/html;
+            root /usr/share/nginx/html/komov;
             index index.html;
         }
     }
 
+    # Основной сайт DolceForte
     server {
         server_name www.${DOLCEFORTE_DOMAIN} ${DOLCEFORTE_DOMAIN};
         include dolceforte_ssl.conf;
 
+        # Главная страница (включая /?lang=en и /?lang=ru)
+        location = / {
+            if ($is_bot) {
+                rewrite ^ /__prerender/$prerender_file last;
+            }
+
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_pass http://df-client:3000;
+        }
+
+        # Служебный блок для отдачи статических HTML-слепков ботам
+        location ^~ /__prerender/ {
+            internal;
+            alias /usr/share/nginx/html/df_prerender/;
+            default_type text/html;
+            add_header Cache-Control "no-cache";
+            try_files $uri @fallback_client;
+        }
+
+        # Запасной переход на df-client, если файла в df_prerender нет
+        location @fallback_client {
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_pass http://df-client:3000;
+        }
+
+        # Все остальные пути (JS, CSS, картинки, подстраницы)
         location / {
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
