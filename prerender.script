@@ -1,0 +1,13 @@
+(() => {
+  const clone = document.documentElement.cloneNode(true);
+  // Удаляем клиентские JS-скрипты, чтобы React при старте не затер готовую верстку
+  clone.querySelectorAll('script').forEach((s) => {
+    if (s.type !== 'application/ld+json') s.remove();
+  });
+  const html = '<!DOCTYPE html>\n' + clone.outerHTML;
+  const lang = new URLSearchParams(location.search).get('lang') || 'sr';
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+  a.download = `index.${lang}.html`;
+  a.click();
+})();
